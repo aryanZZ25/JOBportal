@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: portaljob
+    name: jobportal
     runtime: node
     plan: free
     buildCommand: npm install --prefix backend && npm install --include=dev --prefix frontend && npm run build --prefix frontend

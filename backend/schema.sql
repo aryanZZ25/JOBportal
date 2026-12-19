@@ -1,81 +1,65 @@
 CREATE TABLE IF NOT EXISTS users (
-  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  id SERIAL PRIMARY KEY,
   fullname VARCHAR(255) NOT NULL,
-  email VARCHAR(255) NOT NULL,
+  email VARCHAR(255) NOT NULL UNIQUE,
   phone_number VARCHAR(20) NOT NULL,
   password VARCHAR(255) NOT NULL,
-  role ENUM('student', 'recruiter', 'admin') NOT NULL,
+  role VARCHAR(20) NOT NULL CHECK (role IN ('student', 'recruiter', 'admin')),
   bio TEXT NULL,
-  skills JSON NULL,
+  skills JSONB NOT NULL DEFAULT '[]'::jsonb,
   resume VARCHAR(500) NULL,
   resume_original_name VARCHAR(255) NULL,
-  company_id INT UNSIGNED NULL,
+  company_id INTEGER NULL,
   profile_photo VARCHAR(500) NOT NULL DEFAULT '',
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uq_users_email (email),
-  KEY idx_users_role (role)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_role ON users (role);
 
 CREATE TABLE IF NOT EXISTS companies (
-  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  id SERIAL PRIMARY KEY,
   name VARCHAR(255) NOT NULL,
   description TEXT NULL,
   website VARCHAR(500) NULL,
   location VARCHAR(255) NOT NULL,
   logo VARCHAR(500) NULL,
-  user_id INT UNSIGNED NOT NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  KEY idx_companies_user_id (user_id),
-  KEY idx_companies_name (name),
-  CONSTRAINT fk_companies_user
-    FOREIGN KEY (user_id) REFERENCES users(id)
-    ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_companies_user_id ON companies (user_id);
+CREATE INDEX IF NOT EXISTS idx_companies_name ON companies (name);
 
 CREATE TABLE IF NOT EXISTS jobs (
-  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  id SERIAL PRIMARY KEY,
   title VARCHAR(255) NOT NULL,
   description TEXT NOT NULL,
-  requirements JSON NOT NULL,
-  experience_level INT NOT NULL,
-  salary DECIMAL(12, 2) NOT NULL,
+  requirements JSONB NOT NULL DEFAULT '[]'::jsonb,
+  experience_level INTEGER NOT NULL,
+  salary NUMERIC(12, 2) NOT NULL,
   location VARCHAR(255) NOT NULL,
   job_type VARCHAR(100) NOT NULL,
   position VARCHAR(100) NOT NULL,
-  company_id INT UNSIGNED NOT NULL,
-  created_by INT UNSIGNED NOT NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  KEY idx_jobs_company_id (company_id),
-  KEY idx_jobs_created_by (created_by),
-  KEY idx_jobs_created_at (created_at),
-  CONSTRAINT fk_jobs_company
-    FOREIGN KEY (company_id) REFERENCES companies(id)
-    ON DELETE CASCADE,
-  CONSTRAINT fk_jobs_created_by
-    FOREIGN KEY (created_by) REFERENCES users(id)
-    ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_jobs_company_id ON jobs (company_id);
+CREATE INDEX IF NOT EXISTS idx_jobs_created_by ON jobs (created_by);
+CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs (created_at DESC);
 
 CREATE TABLE IF NOT EXISTS applications (
-  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  job_id INT UNSIGNED NOT NULL,
-  applicant_id INT UNSIGNED NOT NULL,
-  status ENUM('Pending', 'Rejected', 'Accepted') NOT NULL DEFAULT 'Pending',
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uq_applications_job_applicant (job_id, applicant_id),
-  KEY idx_applications_applicant_id (applicant_id),
-  CONSTRAINT fk_applications_job
-    FOREIGN KEY (job_id) REFERENCES jobs(id)
-    ON DELETE CASCADE,
-  CONSTRAINT fk_applications_applicant
-    FOREIGN KEY (applicant_id) REFERENCES users(id)
-    ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id SERIAL PRIMARY KEY,
+  job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  applicant_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status VARCHAR(20) NOT NULL DEFAULT 'Pending' CHECK (status IN ('Pending', 'Rejected', 'Accepted')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT uq_applications_job_applicant UNIQUE (job_id, applicant_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_applications_applicant_id ON applications (applicant_id);

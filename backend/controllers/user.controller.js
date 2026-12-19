@@ -65,7 +65,7 @@ export const register = async (req, res) => {
       success: true,
     });
   } catch (error) {
-    if (error?.code === "ER_DUP_ENTRY") {
+    if (error?.code === "23505") {
       return res.status(400).json({
         message: "User already exists with this email.",
         success: false,
@@ -215,7 +215,7 @@ export const updateProfile = async (req, res) => {
       success: true,
     });
   } catch (error) {
-    if (error?.code === "ER_DUP_ENTRY") {
+    if (error?.code === "23505") {
       return res.status(400).json({
         message: "Another account already uses this email.",
         success: false,

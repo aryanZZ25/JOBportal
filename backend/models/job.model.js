@@ -9,10 +9,9 @@ async function getApplicationIdsByJobIds(jobIds) {
   const map = new Map();
   if (!jobIds || jobIds.length === 0) return map;
 
-  const placeholders = jobIds.map(() => "?").join(", ");
-  const [rows] = await getPool().execute(
-    `SELECT id, job_id FROM applications WHERE job_id IN (${placeholders})`,
-    jobIds
+  const { rows } = await getPool().query(
+    "SELECT id, job_id FROM applications WHERE job_id = ANY($1::int[])",
+    [jobIds]
   );
 
   for (const row of rows) {
@@ -24,7 +23,7 @@ async function getApplicationIdsByJobIds(jobIds) {
 }
 
 /**
- * Map a MySQL `jobs` row into the API job object.
+ * Map a PostgreSQL `jobs` row into the API job object.
  * @param {object} row
  * @param {string[]} [applicationIds]
  */
@@ -87,11 +86,12 @@ export const Job = {
     companyId,
     createdBy,
   }) {
-    const [result] = await getPool().execute(
+    const { rows } = await getPool().query(
       `INSERT INTO jobs (
         title, description, requirements, experience_level, salary,
         location, job_type, position, company_id, created_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10)
+      RETURNING *`,
       [
         title,
         description,
@@ -106,15 +106,12 @@ export const Job = {
       ]
     );
 
-    const [rows] = await getPool().execute("SELECT * FROM jobs WHERE id = ? LIMIT 1", [
-      result.insertId,
-    ]);
     return formatJob(rows[0], []);
   },
 
   async findOneByTitleAndCompany(title, companyId) {
-    const [rows] = await getPool().execute(
-      "SELECT * FROM jobs WHERE title = ? AND company_id = ? LIMIT 1",
+    const { rows } = await getPool().query(
+      "SELECT * FROM jobs WHERE title = $1 AND company_id = $2 LIMIT 1",
       [title, companyId]
     );
     if (!rows[0]) return null;
@@ -127,13 +124,12 @@ export const Job = {
     let whereClause = "";
 
     if (keyword) {
-      const like = `%${keyword}%`;
       whereClause =
-        "WHERE (LOWER(j.title) LIKE LOWER(?) OR LOWER(j.description) LIKE LOWER(?) OR LOWER(j.location) LIKE LOWER(?))";
-      params.push(like, like, like);
+        "WHERE (j.title ILIKE $1 OR j.description ILIKE $1 OR j.location ILIKE $1)";
+      params.push(`%${keyword}%`);
     }
 
-    const [rows] = await getPool().execute(
+    const { rows } = await getPool().query(
       `SELECT j.*,
               c.name AS company_name,
               c.location AS company_location,
@@ -151,7 +147,7 @@ export const Job = {
   },
 
   async findById(id) {
-    const [rows] = await getPool().execute(
+    const { rows } = await getPool().query(
       `SELECT j.*,
               c.name AS company_name,
               c.description AS company_description,
@@ -160,7 +156,7 @@ export const Job = {
               c.website AS company_website
        FROM jobs j
        LEFT JOIN companies c ON j.company_id = c.id
-       WHERE j.id = ?
+       WHERE j.id = $1
        LIMIT 1`,
       [id]
     );
@@ -171,13 +167,13 @@ export const Job = {
   },
 
   async findByCreator(userId) {
-    const [rows] = await getPool().execute(
+    const { rows } = await getPool().query(
       `SELECT j.*,
               c.name AS company_name,
               c.location AS company_location
        FROM jobs j
        LEFT JOIN companies c ON j.company_id = c.id
-       WHERE j.created_by = ?
+       WHERE j.created_by = $1
        ORDER BY j.created_at DESC`,
       [userId]
     );
@@ -202,14 +198,15 @@ export const Job = {
     }
   ) {
     const fields = [
-      "title = ?",
-      "description = ?",
-      "requirements = ?",
-      "salary = ?",
-      "location = ?",
-      "job_type = ?",
-      "experience_level = ?",
-      "position = ?",
+      "title = $1",
+      "description = $2",
+      "requirements = $3::jsonb",
+      "salary = $4",
+      "location = $5",
+      "job_type = $6",
+      "experience_level = $7",
+      "position = $8",
+      "updated_at = NOW()",
     ];
     const params = [
       title,
@@ -222,37 +219,40 @@ export const Job = {
       position,
     ];
 
+    let paramIndex = 9;
     if (companyId !== undefined) {
-      fields.push("company_id = ?");
+      fields.push(`company_id = $${paramIndex++}`);
       params.push(companyId);
     }
 
+    const idIndex = paramIndex++;
+    const userIndex = paramIndex++;
     params.push(id, userId);
 
-    const [result] = await getPool().execute(
-      `UPDATE jobs SET ${fields.join(", ")} WHERE id = ? AND created_by = ?`,
+    const { rowCount } = await getPool().query(
+      `UPDATE jobs SET ${fields.join(", ")} WHERE id = $${idIndex} AND created_by = $${userIndex}`,
       params
     );
 
-    if (result.affectedRows === 0) return null;
+    if (rowCount === 0) return null;
     return this.findById(id);
   },
 
   async deleteByIdAndCreator(id, userId) {
-    const [result] = await getPool().execute(
-      "DELETE FROM jobs WHERE id = ? AND created_by = ?",
+    const { rowCount } = await getPool().query(
+      "DELETE FROM jobs WHERE id = $1 AND created_by = $2",
       [id, userId]
     );
-    return result.affectedRows > 0;
+    return rowCount > 0;
   },
 
   async count() {
-    const [rows] = await getPool().execute("SELECT COUNT(*) AS total FROM jobs");
+    const { rows } = await getPool().query("SELECT COUNT(*) AS total FROM jobs");
     return Number(rows[0].total);
   },
 
   async findAllForAdmin() {
-    const [rows] = await getPool().execute(
+    const { rows } = await getPool().query(
       `SELECT j.*,
               c.name AS company_name,
               c.location AS company_location,
@@ -269,7 +269,9 @@ export const Job = {
   },
 
   async deleteById(id) {
-    const [result] = await getPool().execute("DELETE FROM jobs WHERE id = ?", [id]);
-    return result.affectedRows > 0;
+    const { rowCount } = await getPool().query("DELETE FROM jobs WHERE id = $1", [
+      id,
+    ]);
+    return rowCount > 0;
   },
 };

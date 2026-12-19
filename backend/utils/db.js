@@ -1,48 +1,58 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import mysql from "mysql2/promise";
+import pg from "pg";
+
+const { Pool } = pg;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PATH = path.resolve(__dirname, "../schema.sql");
 
 let pool = null;
 
-function getDbConfig() {
-  if (process.env.MYSQL_URL) {
-    const parsed = new URL(process.env.MYSQL_URL);
-    const sslMode = (
-      parsed.searchParams.get("ssl-mode") ||
-      parsed.searchParams.get("sslmode") ||
-      ""
-    ).toUpperCase();
+function getPoolConfig() {
+  const connectionString =
+    process.env.DATABASE_URL ||
+    process.env.SUPABASE_DB_URL ||
+    process.env.POSTGRES_URL;
+
+  if (connectionString) {
+    const parsed = new URL(connectionString);
+    const sslMode = (parsed.searchParams.get("sslmode") || "").toLowerCase();
+    const isSupabase =
+      parsed.hostname.endsWith(".supabase.co") ||
+      parsed.hostname.endsWith(".supabase.com");
     const useSsl =
-      process.env.MYSQL_SSL === "true" ||
-      parsed.protocol === "mysqls:" ||
-      parsed.hostname.endsWith(".tidbcloud.com") ||
+      process.env.PGSSL === "true" ||
+      process.env.DATABASE_SSL === "true" ||
+      isSupabase ||
+      ["require", "verify-ca", "verify-full"].includes(sslMode) ||
       parsed.searchParams.get("ssl") === "true" ||
-      ["REQUIRED", "VERIFY_CA", "VERIFY_IDENTITY", "PREFERRED"].includes(sslMode);
+      (process.env.NODE_ENV === "production" &&
+        parsed.hostname !== "localhost" &&
+        parsed.hostname !== "127.0.0.1");
+
+    // Strip sslmode from URL so explicit ssl config controls TLS verification cleanly.
+    parsed.searchParams.delete("sslmode");
 
     return {
-      host: parsed.hostname || "127.0.0.1",
-      port: parsed.port ? Number(parsed.port) : 3306,
-      user: decodeURIComponent(parsed.username || "root"),
-      password: decodeURIComponent(parsed.password || ""),
-      database: parsed.pathname.replace(/^\//, "") || "jobportal",
-      ssl: useSsl ? { minVersion: "TLSv1.2", rejectUnauthorized: false } : undefined,
+      connectionString: parsed.toString(),
+      ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+      max: 10,
     };
   }
 
+  const useSsl =
+    process.env.PGSSL === "true" || process.env.DATABASE_SSL === "true";
+
   return {
-    host: process.env.MYSQL_HOST || "127.0.0.1",
-    port: process.env.MYSQL_PORT ? Number(process.env.MYSQL_PORT) : 3306,
-    user: process.env.MYSQL_USER || "root",
-    password: process.env.MYSQL_PASSWORD ?? "",
-    database: process.env.MYSQL_DATABASE || "jobportal",
-    ssl:
-      process.env.MYSQL_SSL === "true"
-        ? { rejectUnauthorized: false }
-        : undefined,
+    host: process.env.PGHOST || "127.0.0.1",
+    port: process.env.PGPORT ? Number(process.env.PGPORT) : 5432,
+    user: process.env.PGUSER || "postgres",
+    password: process.env.PGPASSWORD ?? "",
+    database: process.env.PGDATABASE || "jobportal",
+    ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+    max: 10,
   };
 }
 
@@ -59,7 +69,7 @@ export function parseValidId(value) {
 }
 
 /**
- * Safely parse a MySQL JSON column value into an array.
+ * Safely parse a PostgreSQL JSONB/text array column into a string array.
  * @param {unknown} raw
  * @returns {string[]}
  */
@@ -77,69 +87,40 @@ export function parseJsonArray(raw) {
 }
 
 /**
- * Return the active MySQL connection pool.
- * @returns {import("mysql2/promise").Pool}
+ * Return the active PostgreSQL connection pool.
+ * @returns {import("pg").Pool}
  */
 export function getPool() {
   if (!pool) {
-    throw new Error("MySQL pool has not been initialized. Call connectDB() first.");
+    throw new Error(
+      "PostgreSQL pool has not been initialized. Call connectDB() first."
+    );
   }
   return pool;
 }
 
 /**
- * Initialize the MySQL connection pool, ensure the database and tables exist,
- * and verify connectivity.
+ * Initialize the PostgreSQL (Supabase) connection pool, verify connectivity,
+ * and ensure tables/indexes from `schema.sql` exist.
  */
 const connectDB = async () => {
-  const config = getDbConfig();
+  const config = getPoolConfig();
+  pool = new Pool(config);
 
-  if (process.env.MYSQL_AUTO_CREATE_DB !== "false") {
-    try {
-      const bootstrapConn = await mysql.createConnection({
-        host: config.host,
-        port: config.port,
-        user: config.user,
-        password: config.password,
-        ssl: config.ssl,
-      });
-      await bootstrapConn.query(
-        `CREATE DATABASE IF NOT EXISTS \`${config.database.replace(/`/g, "")}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
-      );
-      await bootstrapConn.end();
-    } catch (error) {
-      // Managed MySQL instances often pre-provision the database and restrict CREATE DATABASE.
-      console.warn("Skipping database auto-creation:", error.message);
-    }
-  }
-
-  pool = mysql.createPool({
-    host: config.host,
-    port: config.port,
-    user: config.user,
-    password: config.password,
-    database: config.database,
-    ssl: config.ssl,
-    waitForConnections: true,
-    connectionLimit: 10,
-    queueLimit: 0,
-    multipleStatements: true,
-  });
-
-  const conn = await pool.getConnection();
+  const client = await pool.connect();
   try {
     const schemaSql = fs.readFileSync(SCHEMA_PATH, "utf8");
-    await conn.query(schemaSql);
-    console.log(`MySQL connected (${config.host}:${config.port}/${config.database})`);
+    await client.query(schemaSql);
+    console.log("PostgreSQL (Supabase) connected and schema verified");
   } finally {
-    conn.release();
+    client.release();
   }
 
   return pool;
 };
 
 /**
- * Close the MySQL connection pool gracefully.
+ * Close the PostgreSQL connection pool gracefully.
  */
 export async function disconnectDB() {
   if (pool) {

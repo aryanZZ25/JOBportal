@@ -2,7 +2,7 @@ import { getPool, parseJsonArray } from "../utils/db.js";
 import { formatUser } from "./user.model.js";
 
 /**
- * Map a basic MySQL `applications` row into the API object.
+ * Map a basic PostgreSQL `applications` row into the API object.
  * @param {object} row
  */
 export function formatApplication(row) {
@@ -19,28 +19,25 @@ export function formatApplication(row) {
 
 export const Application = {
   async findByJobAndApplicant(jobId, applicantId) {
-    const [rows] = await getPool().execute(
-      "SELECT * FROM applications WHERE job_id = ? AND applicant_id = ? LIMIT 1",
+    const { rows } = await getPool().query(
+      "SELECT * FROM applications WHERE job_id = $1 AND applicant_id = $2 LIMIT 1",
       [jobId, applicantId]
     );
     return formatApplication(rows[0]);
   },
 
   async create({ jobId, applicantId, status = "Pending" }) {
-    const [result] = await getPool().execute(
+    const { rows } = await getPool().query(
       `INSERT INTO applications (job_id, applicant_id, status)
-       VALUES (?, ?, ?)`,
+       VALUES ($1, $2, $3)
+       RETURNING *`,
       [jobId, applicantId, status]
-    );
-    const [rows] = await getPool().execute(
-      "SELECT * FROM applications WHERE id = ? LIMIT 1",
-      [result.insertId]
     );
     return formatApplication(rows[0]);
   },
 
   async findAppliedByUser(applicantId) {
-    const [rows] = await getPool().execute(
+    const { rows } = await getPool().query(
       `SELECT a.id AS app_id,
               a.status AS app_status,
               a.created_at AS app_created_at,
@@ -64,7 +61,7 @@ export const Application = {
        FROM applications a
        INNER JOIN jobs j ON a.job_id = j.id
        LEFT JOIN companies c ON j.company_id = c.id
-       WHERE a.applicant_id = ?
+       WHERE a.applicant_id = $1
        ORDER BY a.created_at DESC`,
       [applicantId]
     );
@@ -101,22 +98,22 @@ export const Application = {
   },
 
   async deleteByIdAndApplicant(id, applicantId) {
-    const [result] = await getPool().execute(
-      "DELETE FROM applications WHERE id = ? AND applicant_id = ?",
+    const { rowCount } = await getPool().query(
+      "DELETE FROM applications WHERE id = $1 AND applicant_id = $2",
       [id, applicantId]
     );
-    return result.affectedRows > 0;
+    return rowCount > 0;
   },
 
   async findJobWithApplicants(jobId, recruiterId) {
-    const [jobRows] = await getPool().execute(
-      "SELECT * FROM jobs WHERE id = ? AND created_by = ? LIMIT 1",
+    const { rows: jobRows } = await getPool().query(
+      "SELECT * FROM jobs WHERE id = $1 AND created_by = $2 LIMIT 1",
       [jobId, recruiterId]
     );
     const jobRow = jobRows[0];
     if (!jobRow) return null;
 
-    const [appRows] = await getPool().execute(
+    const { rows: appRows } = await getPool().query(
       `SELECT a.id AS app_id,
               a.job_id AS app_job_id,
               a.status AS app_status,
@@ -125,7 +122,7 @@ export const Application = {
               u.*
        FROM applications a
        INNER JOIN users u ON a.applicant_id = u.id
-       WHERE a.job_id = ?
+       WHERE a.job_id = $1
        ORDER BY a.created_at DESC`,
       [jobId]
     );
@@ -158,11 +155,11 @@ export const Application = {
   },
 
   async findByIdWithJobOwner(id) {
-    const [rows] = await getPool().execute(
+    const { rows } = await getPool().query(
       `SELECT a.*, j.created_by AS job_created_by
        FROM applications a
        LEFT JOIN jobs j ON a.job_id = j.id
-       WHERE a.id = ?
+       WHERE a.id = $1
        LIMIT 1`,
       [id]
     );
@@ -185,19 +182,20 @@ export const Application = {
   },
 
   async updateStatus(id, status) {
-    await getPool().execute("UPDATE applications SET status = ? WHERE id = ?", [
-      status,
-      id,
-    ]);
-    const [rows] = await getPool().execute(
-      "SELECT * FROM applications WHERE id = ? LIMIT 1",
-      [id]
+    const { rows } = await getPool().query(
+      `UPDATE applications
+       SET status = $1, updated_at = NOW()
+       WHERE id = $2
+       RETURNING *`,
+      [status, id]
     );
     return formatApplication(rows[0]);
   },
 
   async count() {
-    const [rows] = await getPool().execute("SELECT COUNT(*) AS total FROM applications");
+    const { rows } = await getPool().query(
+      "SELECT COUNT(*) AS total FROM applications"
+    );
     return Number(rows[0].total);
   },
 };

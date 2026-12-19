@@ -47,7 +47,7 @@ export const applyJob = async (req, res) => {
       success: true,
     });
   } catch (error) {
-    if (error?.code === "ER_DUP_ENTRY") {
+    if (error?.code === "23505") {
       return res.status(400).json({
         message: "You have already applied to this job.",
         success: false,

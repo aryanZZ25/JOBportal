@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { User } from "../models/user.model.js";
+import { parseValidId } from "../utils/db.js";
 
 /**
  * Verify JWT stored in the `token` cookie and attach `req.id`.
@@ -15,14 +16,15 @@ const isAuthenticated = async (req, res, next) => {
     }
 
     const decoded = jwt.verify(token, process.env.SECRET_KEY);
-    if (!decoded?.userId) {
+    const parsedId = parseValidId(decoded?.userId);
+    if (!parsedId) {
       return res.status(401).json({
         message: "Invalid token",
         success: false,
       });
     }
 
-    req.id = decoded.userId;
+    req.id = String(parsedId);
     next();
   } catch {
     return res.status(401).json({
@@ -39,7 +41,8 @@ const isAuthenticated = async (req, res, next) => {
 export const requireRole = (...allowedRoles) => {
   return async (req, res, next) => {
     try {
-      const user = await User.findById(req.id).select("role");
+      const userId = parseValidId(req.id);
+      const user = userId ? await User.findById(userId) : null;
       if (!user) {
         return res.status(401).json({
           message: "User not found",

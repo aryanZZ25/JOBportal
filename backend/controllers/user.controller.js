@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { User } from "../models/user.model.js";
+import { parseValidId } from "../utils/db.js";
 
 function sanitizeUser(userDoc) {
   return {
@@ -30,7 +31,8 @@ export const register = async (req, res) => {
       });
     }
 
-    const existingUser = await User.findOne({ email: email.toLowerCase().trim() });
+    const normalizedEmail = email.toLowerCase().trim();
+    const existingUser = await User.findByEmail(normalizedEmail);
     if (existingUser) {
       return res.status(400).json({
         message: "User already exists with this email.",
@@ -41,8 +43,8 @@ export const register = async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, 10);
     const createdUser = await User.create({
       fullname: fullname.trim(),
-      email: email.toLowerCase().trim(),
-      phoneNumber: Number(phoneNumber),
+      email: normalizedEmail,
+      phoneNumber: String(phoneNumber).trim(),
       password: hashedPassword,
       role,
     });
@@ -53,6 +55,12 @@ export const register = async (req, res) => {
       success: true,
     });
   } catch (error) {
+    if (error?.code === "ER_DUP_ENTRY") {
+      return res.status(400).json({
+        message: "User already exists with this email.",
+        success: false,
+      });
+    }
     console.error("register error:", error);
     return res.status(500).json({
       message: "Internal server error.",
@@ -71,7 +79,7 @@ export const login = async (req, res) => {
       });
     }
 
-    const user = await User.findOne({ email: email.toLowerCase().trim() });
+    const user = await User.findByEmail(email, { includePassword: true });
     if (!user) {
       return res.status(400).json({
         message: "Incorrect email or password.",
@@ -139,7 +147,8 @@ export const logout = async (_req, res) => {
 
 export const getCurrentUser = async (req, res) => {
   try {
-    const user = await User.findById(req.id).select("-password");
+    const userId = parseValidId(req.id);
+    const user = userId ? await User.findById(userId) : null;
     if (!user) {
       return res.status(404).json({
         message: "User not found.",
@@ -163,7 +172,8 @@ export const getCurrentUser = async (req, res) => {
 export const updateProfile = async (req, res) => {
   try {
     const { fullname, email, phoneNumber, bio, skills } = req.body || {};
-    const user = await User.findById(req.id);
+    const userId = parseValidId(req.id);
+    const user = userId ? await User.findById(userId) : null;
 
     if (!user) {
       return res.status(404).json({
@@ -172,16 +182,13 @@ export const updateProfile = async (req, res) => {
       });
     }
 
-    if (!user.profile) {
-      user.profile = {};
-    }
-
-    if (fullname) user.fullname = fullname.trim();
-    if (email) user.email = email.toLowerCase().trim();
-    if (phoneNumber) user.phoneNumber = Number(phoneNumber);
-    if (bio !== undefined) user.profile.bio = bio;
+    const updates = {};
+    if (fullname) updates.fullname = fullname.trim();
+    if (email) updates.email = email.toLowerCase().trim();
+    if (phoneNumber) updates.phoneNumber = String(phoneNumber).trim();
+    if (bio !== undefined) updates.bio = bio;
     if (skills !== undefined) {
-      user.profile.skills = Array.isArray(skills)
+      updates.skills = Array.isArray(skills)
         ? skills.map((s) => String(s).trim()).filter(Boolean)
         : String(skills)
             .split(",")
@@ -190,18 +197,24 @@ export const updateProfile = async (req, res) => {
     }
 
     if (req.file) {
-      user.profile.resume = `${req.protocol}://${req.get("host")}/uploads/${req.file.filename}`;
-      user.profile.resumeOriginalName = req.file.originalname;
+      updates.resume = `${req.protocol}://${req.get("host")}/uploads/${req.file.filename}`;
+      updates.resumeOriginalName = req.file.originalname;
     }
 
-    await user.save();
+    const updatedUser = await User.updateProfile(userId, updates);
 
     return res.status(200).json({
       message: "Profile updated successfully.",
-      user: sanitizeUser(user),
+      user: sanitizeUser(updatedUser),
       success: true,
     });
   } catch (error) {
+    if (error?.code === "ER_DUP_ENTRY") {
+      return res.status(400).json({
+        message: "Another account already uses this email.",
+        success: false,
+      });
+    }
     console.error("updateProfile error:", error);
     return res.status(500).json({
       message: "Internal server error.",

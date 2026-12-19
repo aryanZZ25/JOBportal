@@ -1,6 +1,6 @@
-import mongoose from "mongoose";
 import { Application } from "../models/application.model.js";
 import { Job } from "../models/job.model.js";
+import { parseValidId } from "../utils/db.js";
 
 const STATUS_MAP = {
   pending: "Pending",
@@ -10,21 +10,17 @@ const STATUS_MAP = {
 
 export const applyJob = async (req, res) => {
   try {
-    const userId = req.id;
-    const jobId = req.params.id;
+    const userId = parseValidId(req.id);
+    const jobId = parseValidId(req.params.id);
 
-    if (!jobId || !mongoose.Types.ObjectId.isValid(jobId)) {
+    if (!jobId) {
       return res.status(400).json({
         message: "Valid job ID is required.",
         success: false,
       });
     }
 
-    const existingApplication = await Application.findOne({
-      job: jobId,
-      applicant: userId,
-    });
-
+    const existingApplication = await Application.findByJobAndApplicant(jobId, userId);
     if (existingApplication) {
       return res.status(400).json({
         message: "You have already applied to this job.",
@@ -41,12 +37,9 @@ export const applyJob = async (req, res) => {
     }
 
     const newApplication = await Application.create({
-      job: jobId,
-      applicant: userId,
+      jobId,
+      applicantId: userId,
     });
-
-    job.applications.push(newApplication._id);
-    await job.save();
 
     return res.status(201).json({
       message: "Job applied successfully.",
@@ -54,6 +47,12 @@ export const applyJob = async (req, res) => {
       success: true,
     });
   } catch (error) {
+    if (error?.code === "ER_DUP_ENTRY") {
+      return res.status(400).json({
+        message: "You have already applied to this job.",
+        success: false,
+      });
+    }
     console.error("applyJob error:", error);
     return res.status(500).json({
       message: "Internal server error.",
@@ -64,17 +63,7 @@ export const applyJob = async (req, res) => {
 
 export const getAppliedJobs = async (req, res) => {
   try {
-    const userId = req.id;
-    const application = await Application.find({ applicant: userId })
-      .sort({ createdAt: -1 })
-      .populate({
-        path: "job",
-        populate: {
-          path: "company",
-          select: "name location logo",
-        },
-      });
-
+    const application = await Application.findAppliedByUser(parseValidId(req.id));
     return res.status(200).json({
       application,
       success: true,
@@ -90,29 +79,24 @@ export const getAppliedJobs = async (req, res) => {
 
 export const withdrawApplication = async (req, res) => {
   try {
-    const applicationId = req.params.id;
-    if (!mongoose.Types.ObjectId.isValid(applicationId)) {
+    const applicationId = parseValidId(req.params.id);
+    if (!applicationId) {
       return res.status(400).json({
         message: "Invalid application ID.",
         success: false,
       });
     }
 
-    const application = await Application.findOneAndDelete({
-      _id: applicationId,
-      applicant: req.id,
-    });
-
-    if (!application) {
+    const deleted = await Application.deleteByIdAndApplicant(
+      applicationId,
+      parseValidId(req.id)
+    );
+    if (!deleted) {
       return res.status(404).json({
         message: "Application not found.",
         success: false,
       });
     }
-
-    await Job.findByIdAndUpdate(application.job, {
-      $pull: { applications: application._id },
-    });
 
     return res.status(200).json({
       message: "Application withdrawn.",
@@ -129,23 +113,15 @@ export const withdrawApplication = async (req, res) => {
 
 export const getApplicants = async (req, res) => {
   try {
-    const jobId = req.params.id;
-    if (!mongoose.Types.ObjectId.isValid(jobId)) {
+    const jobId = parseValidId(req.params.id);
+    if (!jobId) {
       return res.status(400).json({
         message: "Invalid job ID.",
         success: false,
       });
     }
 
-    const job = await Job.findOne({ _id: jobId, created_by: req.id }).populate({
-      path: "applications",
-      options: { sort: { createdAt: -1 } },
-      populate: {
-        path: "applicant",
-        select: "-password",
-      },
-    });
-
+    const job = await Application.findJobWithApplicants(jobId, parseValidId(req.id));
     if (!job) {
       return res.status(404).json({
         message: "Job not found.",
@@ -169,9 +145,9 @@ export const getApplicants = async (req, res) => {
 export const updateStatus = async (req, res) => {
   try {
     const { status } = req.body;
-    const applicationId = req.params.id;
+    const applicationId = parseValidId(req.params.id);
 
-    if (!mongoose.Types.ObjectId.isValid(applicationId)) {
+    if (!applicationId) {
       return res.status(400).json({
         message: "Invalid application ID.",
         success: false,
@@ -186,7 +162,7 @@ export const updateStatus = async (req, res) => {
       });
     }
 
-    const existing = await Application.findById(applicationId).populate("job");
+    const existing = await Application.findByIdWithJobOwner(applicationId);
     if (!existing) {
       return res.status(404).json({
         message: "Application not found.",
@@ -194,19 +170,18 @@ export const updateStatus = async (req, res) => {
       });
     }
 
-    if (!existing.job || existing.job.created_by.toString() !== req.id) {
+    if (!existing.job || existing.job.created_by !== String(req.id)) {
       return res.status(403).json({
         message: "You are not authorized to update this application.",
         success: false,
       });
     }
 
-    existing.status = normalized;
-    await existing.save();
+    const updated = await Application.updateStatus(applicationId, normalized);
 
     return res.status(200).json({
       message: "Status updated successfully.",
-      application: existing,
+      application: updated,
       success: true,
     });
   } catch (error) {

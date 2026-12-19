@@ -1,5 +1,5 @@
-import mongoose from "mongoose";
 import { Company } from "../models/company.model.js";
+import { parseValidId } from "../utils/db.js";
 
 export const registerCompany = async (req, res) => {
   try {
@@ -11,9 +11,7 @@ export const registerCompany = async (req, res) => {
       });
     }
 
-    const existing = await Company.findOne({
-      name: { $regex: `^${companyName.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" },
-    });
+    const existing = await Company.findByNameCaseInsensitive(companyName);
     if (existing) {
       return res.status(400).json({
         message: "A company with this name already exists.",
@@ -24,7 +22,7 @@ export const registerCompany = async (req, res) => {
     const company = await Company.create({
       name: companyName.trim(),
       location: location?.trim() || "Not specified",
-      userId: req.id,
+      userId: parseValidId(req.id),
     });
 
     return res.status(201).json({
@@ -43,7 +41,7 @@ export const registerCompany = async (req, res) => {
 
 export const getCompany = async (req, res) => {
   try {
-    const companies = await Company.find({ userId: req.id }).sort({ createdAt: -1 });
+    const companies = await Company.findByUserId(parseValidId(req.id));
     return res.status(200).json({
       companies,
       success: true,
@@ -59,15 +57,15 @@ export const getCompany = async (req, res) => {
 
 export const getCompanyById = async (req, res) => {
   try {
-    const companyId = req.params.id;
-    if (!mongoose.Types.ObjectId.isValid(companyId)) {
+    const companyId = parseValidId(req.params.id);
+    if (!companyId) {
       return res.status(400).json({
         message: "Invalid company ID.",
         success: false,
       });
     }
 
-    const company = await Company.findOne({ _id: companyId, userId: req.id });
+    const company = await Company.findByIdAndUserId(companyId, parseValidId(req.id));
     if (!company) {
       return res.status(404).json({
         message: "Company not found.",
@@ -90,8 +88,8 @@ export const getCompanyById = async (req, res) => {
 
 export const updateCompany = async (req, res) => {
   try {
-    const companyId = req.params.id;
-    if (!mongoose.Types.ObjectId.isValid(companyId)) {
+    const companyId = parseValidId(req.params.id);
+    if (!companyId) {
       return res.status(400).json({
         message: "Invalid company ID.",
         success: false,
@@ -106,17 +104,15 @@ export const updateCompany = async (req, res) => {
       });
     }
 
-    const updateData = {
-      name: name.trim(),
-      location: location.trim(),
-      description: description?.trim() ?? "",
-      website: website?.trim() ?? "",
-    };
-
-    const company = await Company.findOneAndUpdate(
-      { _id: companyId, userId: req.id },
-      updateData,
-      { new: true, runValidators: true }
+    const company = await Company.updateByIdAndUserId(
+      companyId,
+      parseValidId(req.id),
+      {
+        name: name.trim(),
+        location: location.trim(),
+        description: description?.trim() ?? "",
+        website: website?.trim() ?? "",
+      }
     );
 
     if (!company) {

@@ -6,7 +6,7 @@ import { User } from "../models/user.model.js";
  */
 export async function ensureDefaultAdmin() {
   try {
-    const existingAdmin = await User.findOne({ role: "admin" });
+    const existingAdmin = await User.findOneByRole("admin");
     if (existingAdmin) return;
 
     const email = (process.env.ADMIN_EMAIL || "admin@jobportal.com").toLowerCase().trim();
@@ -16,7 +16,7 @@ export async function ensureDefaultAdmin() {
     await User.create({
       fullname: "Platform Admin",
       email,
-      phoneNumber: 9000000000,
+      phoneNumber: "9000000000",
       password: hashedPassword,
       role: "admin",
     });

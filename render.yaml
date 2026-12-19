@@ -9,7 +9,7 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      - key: MONGO_URL
+      - key: MYSQL_URL
         sync: false
       - key: SECRET_KEY
         generateValue: true

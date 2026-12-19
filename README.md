@@ -1,6 +1,6 @@
 # JOBPortal
 
-A full-stack Job Portal web application built with **React**, **Vite**, **Tailwind CSS**, **Node.js**, **Express**, and **MongoDB**. It supports role-based workflows for **Students (Job Seekers)**, **Recruiters**, and **Admins**.
+A full-stack Job Portal web application built with **React**, **Vite**, **Tailwind CSS**, **Node.js**, **Express**, and **MySQL**. It supports role-based workflows for **Students (Job Seekers)**, **Recruiters**, and **Admins**.
 
 ## Features
 
@@ -23,7 +23,7 @@ A full-stack Job Portal web application built with **React**, **Vite**, **Tailwi
 ## Tech Stack
 
 - **Frontend:** React 19, Vite 8, React Router 7, Tailwind CSS 4, Axios, Lucide React, Sonner
-- **Backend:** Node.js (ESM), Express 5, MongoDB with Mongoose 9, JWT (`jsonwebtoken`), `bcryptjs`, `cookie-parser`, `cors`, `multer`
+- **Backend:** Node.js (ESM), Express 5, MySQL (`mysql2`), JWT (`jsonwebtoken`), `bcryptjs`, `cookie-parser`, `cors`, `multer`
 
 ## Project Structure
 
@@ -32,8 +32,9 @@ JOBPortal/
 ├── backend/
 │   ├── controllers/        # Route handlers (admin, application, company, job, user)
 │   ├── middlewares/        # Auth, role checks, and multer file uploads
-│   ├── models/             # Mongoose schemas (User, Company, Job, Application)
+│   ├── models/             # MySQL query repositories (User, Company, Job, Application)
 │   ├── routes/             # Express API v1 routers
+│   ├── schema.sql          # MySQL relational schema (tables & foreign keys)
 │   ├── uploads/            # Local uploaded files served at /uploads
 │   ├── utils/              # DB connection, admin seeding, and sample data seeding
 │   ├── index.js            # Express server entry point
@@ -56,7 +57,7 @@ JOBPortal/
 ## Prerequisites
 
 - **Node.js** (v18+ recommended)
-- **MongoDB** (local instance or MongoDB Atlas URI)
+- **MySQL** (8.0+ local server or managed MySQL URI)
 
 ## Getting Started
 
@@ -78,7 +79,13 @@ Create a `backend/.env` file:
 
 ```env
 PORT=8000
-MONGO_URL=mongodb://localhost:27017/jobportal
+MYSQL_HOST=127.0.0.1
+MYSQL_PORT=3306
+MYSQL_USER=root
+MYSQL_PASSWORD=your_mysql_password
+MYSQL_DATABASE=jobportal
+# Or use a connection URI instead:
+# MYSQL_URL=mysql://root:your_mysql_password@127.0.0.1:3306/jobportal
 SECRET_KEY=your_jwt_secret_key
 FRONTEND_URL=http://localhost:5173
 ADMIN_EMAIL=admin@jobportal.com

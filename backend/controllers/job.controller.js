@@ -1,7 +1,6 @@
-import mongoose from "mongoose";
-import { Application } from "../models/application.model.js";
 import { Company } from "../models/company.model.js";
 import { Job } from "../models/job.model.js";
+import { parseValidId } from "../utils/db.js";
 
 export const postJob = async (req, res) => {
   try {
@@ -36,14 +35,16 @@ export const postJob = async (req, res) => {
       });
     }
 
-    if (!mongoose.Types.ObjectId.isValid(companyId)) {
+    const parsedCompanyId = parseValidId(companyId);
+    if (!parsedCompanyId) {
       return res.status(400).json({
         message: "Invalid company ID.",
         success: false,
       });
     }
 
-    const company = await Company.findOne({ _id: companyId, userId: req.id });
+    const recruiterId = parseValidId(req.id);
+    const company = await Company.findByIdAndUserId(parsedCompanyId, recruiterId);
     if (!company) {
       return res.status(404).json({
         message: "Selected company not found for your account.",
@@ -67,8 +68,8 @@ export const postJob = async (req, res) => {
       jobType: jobType.trim(),
       experienceLevel: Number(experience),
       position: String(position).trim(),
-      company: companyId,
-      created_by: req.id,
+      companyId: parsedCompanyId,
+      createdBy: recruiterId,
     });
 
     return res.status(201).json({
@@ -88,19 +89,7 @@ export const postJob = async (req, res) => {
 export const getAllJobs = async (req, res) => {
   try {
     const keyword = (req.query.keyword || "").trim();
-    const query = keyword
-      ? {
-          $or: [
-            { title: { $regex: keyword, $options: "i" } },
-            { description: { $regex: keyword, $options: "i" } },
-            { location: { $regex: keyword, $options: "i" } },
-          ],
-        }
-      : {};
-
-    const jobs = await Job.find(query)
-      .populate({ path: "company", select: "name location logo website" })
-      .sort({ createdAt: -1 });
+    const jobs = await Job.findAll({ keyword });
 
     return res.status(200).json({
       jobs,
@@ -117,19 +106,15 @@ export const getAllJobs = async (req, res) => {
 
 export const getJobById = async (req, res) => {
   try {
-    const jobId = req.params.id;
-    if (!mongoose.Types.ObjectId.isValid(jobId)) {
+    const jobId = parseValidId(req.params.id);
+    if (!jobId) {
       return res.status(400).json({
         message: "Invalid job ID.",
         success: false,
       });
     }
 
-    const job = await Job.findById(jobId).populate({
-      path: "company",
-      select: "name description location logo website",
-    });
-
+    const job = await Job.findById(jobId);
     if (!job) {
       return res.status(404).json({
         message: "Job not found.",
@@ -152,10 +137,7 @@ export const getJobById = async (req, res) => {
 
 export const getAdminJobs = async (req, res) => {
   try {
-    const jobs = await Job.find({ created_by: req.id })
-      .populate({ path: "company", select: "name location" })
-      .sort({ createdAt: -1 });
-
+    const jobs = await Job.findByCreator(parseValidId(req.id));
     return res.status(200).json({
       jobs,
       success: true,
@@ -171,8 +153,8 @@ export const getAdminJobs = async (req, res) => {
 
 export const updateJob = async (req, res) => {
   try {
-    const jobId = req.params.id;
-    if (!mongoose.Types.ObjectId.isValid(jobId)) {
+    const jobId = parseValidId(req.params.id);
+    if (!jobId) {
       return res.status(400).json({
         message: "Invalid job ID.",
         success: false,
@@ -209,6 +191,7 @@ export const updateJob = async (req, res) => {
       });
     }
 
+    const recruiterId = parseValidId(req.id);
     const updateData = {
       title: title.trim(),
       description: description.trim(),
@@ -226,28 +209,24 @@ export const updateJob = async (req, res) => {
     };
 
     if (companyId) {
-      if (!mongoose.Types.ObjectId.isValid(companyId)) {
+      const parsedCompanyId = parseValidId(companyId);
+      if (!parsedCompanyId) {
         return res.status(400).json({
           message: "Invalid company ID.",
           success: false,
         });
       }
-      const company = await Company.findOne({ _id: companyId, userId: req.id });
+      const company = await Company.findByIdAndUserId(parsedCompanyId, recruiterId);
       if (!company) {
         return res.status(404).json({
           message: "Selected company not found for your account.",
           success: false,
         });
       }
-      updateData.company = companyId;
+      updateData.companyId = parsedCompanyId;
     }
 
-    const job = await Job.findOneAndUpdate(
-      { _id: jobId, created_by: req.id },
-      updateData,
-      { new: true, runValidators: true }
-    );
-
+    const job = await Job.updateByIdAndCreator(jobId, recruiterId, updateData);
     if (!job) {
       return res.status(404).json({
         message: "Job not found.",
@@ -271,23 +250,21 @@ export const updateJob = async (req, res) => {
 
 export const deleteJob = async (req, res) => {
   try {
-    const jobId = req.params.id;
-    if (!mongoose.Types.ObjectId.isValid(jobId)) {
+    const jobId = parseValidId(req.params.id);
+    if (!jobId) {
       return res.status(400).json({
         message: "Invalid job ID.",
         success: false,
       });
     }
 
-    const job = await Job.findOneAndDelete({ _id: jobId, created_by: req.id });
-    if (!job) {
+    const deleted = await Job.deleteByIdAndCreator(jobId, parseValidId(req.id));
+    if (!deleted) {
       return res.status(404).json({
         message: "Job not found.",
         success: false,
       });
     }
-
-    await Application.deleteMany({ job: jobId });
 
     return res.status(200).json({
       message: "Job deleted successfully.",

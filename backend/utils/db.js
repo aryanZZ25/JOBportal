@@ -19,6 +19,7 @@ function getDbConfig() {
     const useSsl =
       process.env.MYSQL_SSL === "true" ||
       parsed.protocol === "mysqls:" ||
+      parsed.hostname.endsWith(".tidbcloud.com") ||
       parsed.searchParams.get("ssl") === "true" ||
       ["REQUIRED", "VERIFY_CA", "VERIFY_IDENTITY", "PREFERRED"].includes(sslMode);
 
@@ -28,7 +29,7 @@ function getDbConfig() {
       user: decodeURIComponent(parsed.username || "root"),
       password: decodeURIComponent(parsed.password || ""),
       database: parsed.pathname.replace(/^\//, "") || "jobportal",
-      ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+      ssl: useSsl ? { minVersion: "TLSv1.2", rejectUnauthorized: false } : undefined,
     };
   }
 

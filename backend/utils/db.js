@@ -9,20 +9,26 @@ const SCHEMA_PATH = path.resolve(__dirname, "../schema.sql");
 let pool = null;
 
 function getDbConfig() {
-  const ssl =
-    process.env.MYSQL_SSL === "true"
-      ? { rejectUnauthorized: false }
-      : undefined;
-
   if (process.env.MYSQL_URL) {
     const parsed = new URL(process.env.MYSQL_URL);
+    const sslMode = (
+      parsed.searchParams.get("ssl-mode") ||
+      parsed.searchParams.get("sslmode") ||
+      ""
+    ).toUpperCase();
+    const useSsl =
+      process.env.MYSQL_SSL === "true" ||
+      parsed.protocol === "mysqls:" ||
+      parsed.searchParams.get("ssl") === "true" ||
+      ["REQUIRED", "VERIFY_CA", "VERIFY_IDENTITY", "PREFERRED"].includes(sslMode);
+
     return {
       host: parsed.hostname || "127.0.0.1",
       port: parsed.port ? Number(parsed.port) : 3306,
       user: decodeURIComponent(parsed.username || "root"),
       password: decodeURIComponent(parsed.password || ""),
       database: parsed.pathname.replace(/^\//, "") || "jobportal",
-      ssl,
+      ssl: useSsl ? { rejectUnauthorized: false } : undefined,
     };
   }
 
@@ -32,7 +38,10 @@ function getDbConfig() {
     user: process.env.MYSQL_USER || "root",
     password: process.env.MYSQL_PASSWORD ?? "",
     database: process.env.MYSQL_DATABASE || "jobportal",
-    ssl,
+    ssl:
+      process.env.MYSQL_SSL === "true"
+        ? { rejectUnauthorized: false }
+        : undefined,
   };
 }
 

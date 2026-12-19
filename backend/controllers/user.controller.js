@@ -3,6 +3,16 @@ import jwt from "jsonwebtoken";
 import { User } from "../models/user.model.js";
 import { parseValidId } from "../utils/db.js";
 
+function getCookieOptions(maxAge) {
+  const isProd = process.env.NODE_ENV === "production";
+  return {
+    maxAge,
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isProd,
+  };
+}
+
 function sanitizeUser(userDoc) {
   return {
     _id: userDoc._id,
@@ -108,11 +118,7 @@ export const login = async (req, res) => {
 
     return res
       .status(200)
-      .cookie("token", token, {
-        maxAge: 24 * 60 * 60 * 1000,
-        httpOnly: true,
-        sameSite: "lax",
-      })
+      .cookie("token", token, getCookieOptions(24 * 60 * 60 * 1000))
       .json({
         message: `Welcome back, ${user.fullname}.`,
         user: sanitizeUser(user),
@@ -131,7 +137,7 @@ export const logout = async (_req, res) => {
   try {
     return res
       .status(200)
-      .cookie("token", "", { maxAge: 0, httpOnly: true, sameSite: "lax" })
+      .cookie("token", "", getCookieOptions(0))
       .json({
         message: "Logged out successfully.",
         success: true,
